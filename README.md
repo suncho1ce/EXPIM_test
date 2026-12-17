@@ -53,6 +53,8 @@ python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # Window
 .venv/bin/pytest
 ```
 
+Выкладка на сервер с Docker: `DEPLOY_HOST=user@host EXPIM_DOMAIN=домен scripts/deploy.sh` (архив закоммиченного кода по SSH, Caddy сам получает сертификат Let's Encrypt).
+
 База SQLite создаётся при первом запуске (`data/expim.db`, путь меняется переменной `EXPIM_DB`) и заполняется данными из задания. Документация API: `/docs`.
 
 ## Как проверено
