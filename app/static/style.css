@@ -138,6 +138,8 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 
 /* Таблицы */
 .table-wrap { overflow-x: auto; }
+/* В таблицах данных строки не переносим: при нехватке места таблица прокручивается целиком. */
+.table-wrap td, .table-wrap th { white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
 th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
@@ -183,14 +185,14 @@ tr.flash td { animation: flash 2.4s ease-out; }
 .drawer { position: fixed; inset: 0; z-index: 40; background: rgba(16, 24, 40, .35); display: none; }
 .drawer.open { display: block; }
 .drawer-panel {
-  position: absolute; right: 0; top: 0; bottom: 0; width: min(640px, 100%);
+  position: absolute; right: 0; top: 0; bottom: 0; width: min(1040px, 94vw);
   background: var(--card); box-shadow: -8px 0 24px rgba(16, 24, 40, .15);
   display: flex; flex-direction: column;
 }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .drawer-body { padding: 16px 20px 32px; overflow-y: auto; }
 .drawer-body p { margin: 0 0 12px; }
-.calc { width: 100%; }
+.calc { width: 100%; max-width: 680px; }
 .calc td { border-bottom: 1px dashed var(--line); }
 .calc tr.total td { border-top: 2px solid var(--text); border-bottom: 0; font-weight: 700; }
 .calc .sub td { font-size: 13px; color: var(--muted); padding-top: 2px; padding-left: 22px; border-bottom: 0; }
@@ -231,3 +233,7 @@ legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .matrix { min-width: 560px; }
 .matrix td:first-child { white-space: nowrap; }
 .cell-sub { white-space: nowrap; }
+
+@media (max-width: 800px) {
+  .drawer-panel { width: 100%; }
+}
