@@ -8,7 +8,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("EXPIM_DB", str(tmp_path / "test.db"))
     from app import main
 
-    main._writes.clear()
+    main._hits.clear()
     with TestClient(main.app) as c:
         yield c
 

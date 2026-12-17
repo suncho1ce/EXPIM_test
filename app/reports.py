@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from decimal import ROUND_HALF_UP, Decimal
 from functools import cache
 from pathlib import Path
 
@@ -17,9 +18,20 @@ def sql(name: str) -> str:
 MONEY_FIELDS = ("revenue", "cost", "commission", "logistics", "advertising", "expenses", "profit")
 
 
+def percent(part: int, whole: int) -> float | None:
+    """Доля в процентах с одним знаком, округление половины от нуля (как в бухгалтерии).
+
+    Все проценты считаются только здесь, на сервере: интерфейс их не пересчитывает,
+    поэтому плитка KPI и итог таблицы детализации всегда совпадают.
+    """
+    if not whole:
+        return None
+    return float((Decimal(part) * 100 / Decimal(whole)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
 def margin(profit: int, revenue: int) -> float | None:
-    """Маржинальность = прибыль / выручка, в процентах."""
-    return round(profit * 100 / revenue, 1) if revenue else None
+    """Маржинальность = прибыль / выручка."""
+    return percent(profit, revenue)
 
 
 def _rollup(rows: list[dict], key: str, name: str) -> list[dict]:
@@ -37,11 +49,18 @@ def _rollup(rows: list[dict], key: str, name: str) -> list[dict]:
 
 
 def data_bounds(conn: sqlite3.Connection) -> dict:
+    """Границы данных. Для стартового периода интерфейс берёт месяц последней продажи,
+    чтобы поступление в будущем месяце не открывало пустой экран."""
     row = conn.execute(
         "SELECT MIN(d) AS min_date, MAX(d) AS max_date FROM ("
         " SELECT received_at AS d FROM purchases UNION ALL SELECT sold_at FROM sales)"
     ).fetchone()
-    return {"min": row["min_date"], "max": row["max_date"]}
+    sales = conn.execute("SELECT MIN(sold_at) AS min_date, MAX(sold_at) AS max_date FROM sales").fetchone()
+    return {
+        "min": row["min_date"],
+        "max": row["max_date"],
+        "sales_max": sales["max_date"] or row["max_date"],
+    }
 
 
 def sales_lines(
@@ -56,6 +75,18 @@ def sales_lines(
     for line in lines:
         line["margin"] = margin(line["profit"], line["revenue"])
     return lines
+
+
+def sales_totals(lines: list[dict]) -> dict:
+    totals = {f: sum(line[f] for line in lines) for f in (*MONEY_FIELDS, "qty")}
+    totals["margin"] = margin(totals["profit"], totals["revenue"])
+    return totals
+
+
+def sales_report(conn: sqlite3.Connection, date_from: str, date_to: str, **filters) -> dict:
+    """Продажи с итогами: итог считается здесь же, чтобы совпадать с KPI до копейки и десятой процента."""
+    lines = sales_lines(conn, date_from, date_to, **filters)
+    return {"lines": lines, "totals": sales_totals(lines)}
 
 
 def stock(conn: sqlite3.Connection, date_to: str) -> dict:
@@ -91,13 +122,14 @@ def dashboard(conn: sqlite3.Connection, date_from: str, date_to: str) -> dict:
         **totals,
         "gross_profit": totals["revenue"] - totals["cost"],
         "margin": margin(totals["profit"], totals["revenue"]),
+        "expense_share": percent(totals["expenses"], totals["revenue"]),
         "stock_value": stock_data["total_value"],
         "stock_qty": stock_data["total_qty"],
     }
 
     by_marketplace = _rollup(matrix, "marketplace_id", "marketplace")
     for m in by_marketplace:
-        m["expense_share"] = round(m["expenses"] * 100 / m["revenue"], 1) if m["revenue"] else None
+        m["expense_share"] = percent(m["expenses"], m["revenue"])
 
     return {
         "period": {"from": date_from, "to": date_to},
@@ -107,7 +139,7 @@ def dashboard(conn: sqlite3.Connection, date_from: str, date_to: str) -> dict:
         "by_marketplace": by_marketplace,
         "matrix": matrix,
         "stock": stock_data,
-        "sales": sales_lines(conn, date_from, date_to),
+        "sales": sales_report(conn, date_from, date_to),
     }
 
 

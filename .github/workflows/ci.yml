@@ -20,6 +20,11 @@ jobs:
       - run: ruff check app tests
       - run: ruff format --check app tests
       - run: pytest -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Синтаксис JS
+        run: node --check app/static/app.js
 
   schema:
     name: Схема PostgreSQL и её проверки
@@ -34,7 +39,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t expim .
-      - run: |
+      - name: Контейнер поднимается и отдаёт интерфейс и отчёт
+        run: |
           docker run -d --name expim -p 8000:8000 expim
-          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && exit 0; sleep 1; done
-          docker logs expim; exit 1
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && break; sleep 1; done
+          curl -fsS http://localhost:8000/ | grep -q "EXPIM"
+          curl -fsS http://localhost:8000/api/dashboard | grep -q '"profit":161000'
+      - name: Логи контейнера при падении
+        if: failure()
+        run: docker logs expim
+      - name: Конфиги прода валидны
+        run: |
+          EXPIM_DOMAIN=example.test docker compose -f deploy/docker-compose.prod.yml config -q
+          docker run --rm -e EXPIM_DOMAIN=example.test -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile

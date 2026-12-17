@@ -26,5 +26,5 @@ def test_partial_takes_add_up_to_lot_amount_exactly():
     lots = [Lot(1, "2026-12-01", 3, 100_000)]
     sales = [SaleLine(i, "2026-12-02", 1) for i in (1, 2, 3)]
     costs = [a.cost for a in allocate(lots, sales)]
+    assert costs == [33_333, 33_334, 33_333]  # копейка округления уходит туда, где накопилась
     assert sum(costs) == 100_000
-    assert sorted(costs) == [33_333, 33_333, 33_334]

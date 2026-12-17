@@ -36,7 +36,8 @@ def test_backdated_purchase_recalculates_past_sale(client):
 
     k = client.get("/api/dashboard").json()["kpi"]
     assert (k["cost"], k["profit"], k["stock_value"]) == (rub(3700), rub(1910), rub(3800))
-    sale = client.get("/api/sales/1").json()
+    sale_id = changed[0]["sale_id"]
+    sale = client.get(f"/api/sales/{sale_id}").json()
     assert [(a["received_at"], a["cost"]) for a in sale["allocations"]] == [
         ("2026-12-01", rub(800)),
         ("2026-12-02", rub(700)),
@@ -108,8 +109,10 @@ def test_period_filter_and_stock_at_period_end(client):
 
 def test_reset_returns_task_data(client):
     client.post("/api/purchases", json={"product_id": 1, "received_at": "2026-12-02", "qty": 1, "unit_price": "700"})
-    client.post("/api/reset")
-    assert client.get("/api/dashboard").json()["kpi"]["profit"] == rub(1610)
+    assert client.post("/api/reset", json={}).status_code == 200
+    d = client.get("/api/dashboard").json()
+    assert d["kpi"]["profit"] == rub(1610)
+    assert all(lot["source"] == "seed" for lot in d["stock"]["lots"])
 
 
 def test_invalid_input_is_rejected(client):

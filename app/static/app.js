@@ -36,6 +36,16 @@ function marginClass(m) {
 }
 const badge = (m) => `<span class="badge ${marginClass(m)}">${pct(m)}</span>`;
 
+const FIELD_NAMES = {
+  received_at: "Дата поступления", sold_at: "Дата продажи", qty: "Количество", unit_price: "Цена",
+  amount: "Сумма партии", commission: "Комиссия", logistics: "Логистика", advertising: "Реклама",
+};
+function validationMessage(e) {
+  const field = FIELD_NAMES[(e.loc || []).slice(-1)[0]];
+  const text = String(e.msg || "").replace(/^Value error, /, "");
+  return field ? `${field}: ${text}` : text;
+}
+
 async function api(path, options = {}) {
   const res = await fetch(path, {
     ...options,
@@ -44,7 +54,7 @@ async function api(path, options = {}) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     let msg = body.detail;
-    if (Array.isArray(msg)) msg = msg.map((e) => `${(e.loc || []).slice(-1)[0]}: ${e.msg}`).join("; ");
+    if (Array.isArray(msg)) msg = msg.map(validationMessage).join("; ");
     throw new Error(msg || `Ошибка ${res.status}`);
   }
   return body;
@@ -57,7 +67,7 @@ const state = {
   data: null,
   from: null,
   to: null,
-  preset: "month",
+  preset: "month", // month | week | all | custom
   prevKpi: null, // KPI до последнего изменения, для показа «было → стало»
   flashSales: new Set(),
   flashPurchase: null,
@@ -65,60 +75,80 @@ const state = {
 };
 
 // ---------- Период ----------
+//
+// «Месяц» и «7 дней» отсчитываются от последней продажи и фиксируют даты. «Всё время» не
+// передаёт даты, сервер сам берёт границы данных, поэтому период расширяется вместе с данными.
 
 function presetRange(name, bounds) {
-  const max = bounds.max;
-  if (name === "all") return [bounds.min, max];
-  if (name === "week") return [isoAdd(max, -6), max];
-  const start = max.slice(0, 8) + "01";
-  const next = new Date(Date.UTC(+max.slice(0, 4), +max.slice(5, 7), 1));
+  const anchor = bounds.sales_max || bounds.max;
+  if (name === "all") return [bounds.min, bounds.max];
+  if (name === "week") return [isoAdd(anchor, -6), anchor];
+  const start = anchor.slice(0, 8) + "01";
+  const next = new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 1));
   return [start, isoAdd(next.toISOString().slice(0, 10), -1)];
 }
 
+function isActivePreset(name, bounds) {
+  if (name === "all") return state.preset === "all";
+  const [from, to] = presetRange(name, bounds);
+  return state.preset !== "all" && from === state.from && to === state.to;
+}
+
 function renderPresets(bounds) {
-  const month = MONTHS[+bounds.max.slice(5, 7) - 1];
+  const anchor = bounds.sales_max || bounds.max;
+  const month = MONTHS[+anchor.slice(5, 7) - 1];
   const items = [
-    ["month", `${month[0].toUpperCase() + month.slice(1)} ${bounds.max.slice(0, 4)}`],
+    ["month", `${month[0].toUpperCase() + month.slice(1)} ${anchor.slice(0, 4)}`],
     ["week", "Последние 7 дней"],
     ["all", "Всё время"],
   ];
   $("#presets").innerHTML = items
-    .map(([k, label]) => `<button class="chip ${state.preset === k ? "active" : ""}" data-preset="${k}">${label}</button>`)
+    .map(([k, label]) => `<button class="chip ${isActivePreset(k, bounds) ? "active" : ""}" data-preset="${k}">${label}</button>`)
     .join("");
+}
+
+function setPreset(name, bounds) {
+  state.preset = name;
+  if (name !== "all") [state.from, state.to] = presetRange(name, bounds);
 }
 
 $("#presets").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-preset]");
-  if (!btn) return;
-  state.preset = btn.dataset.preset;
+  if (!btn || !state.data) return;
+  setPreset(btn.dataset.preset, state.data.bounds);
   state.prevKpi = null; // «было → стало» имеет смысл только для того же периода
-  [state.from, state.to] = presetRange(state.preset, state.data.bounds);
-  load();
+  reload();
 });
 
 for (const id of ["dateFrom", "dateTo"]) {
   $("#" + id).addEventListener("change", () => {
     const from = $("#dateFrom").value;
     const to = $("#dateTo").value;
-    if (!from || !to || from > to) return;
+    if (!from || !to) return;
+    if (from > to) {
+      showBanner("<p>Начало периода позже конца. Поправьте даты.</p>", true);
+      return;
+    }
     state.preset = "custom";
     state.prevKpi = null;
     state.from = from;
     state.to = to;
-    load();
+    reload();
   });
 }
 
 // ---------- Загрузка ----------
 
+let loadSeq = 0; // при быстрых переключениях периода рисуем только ответ на последний запрос
+
 async function load() {
-  const q = state.from ? `?date_from=${state.from}&date_to=${state.to}` : "";
-  let data = await api("/api/dashboard" + q);
-  if (!state.from && data.bounds.max) {
-    [state.from, state.to] = presetRange(state.preset, data.bounds);
-    data = await api(`/api/dashboard?date_from=${state.from}&date_to=${state.to}`);
-  }
+  const seq = ++loadSeq;
+  const q = state.preset === "all" ? "" : `?date_from=${state.from}&date_to=${state.to}`;
+  const data = await api("/api/dashboard" + q);
+  if (seq !== loadSeq) return;
   state.data = data;
+  state.from = data.period.from;
+  state.to = data.period.to;
   $("#dateFrom").value = data.period.from;
   $("#dateTo").value = data.period.to;
   renderPresets(data.bounds);
@@ -132,6 +162,21 @@ async function load() {
   renderPurchasesTable(data.stock.lots);
   state.flashSales.clear();
   state.flashPurchase = null;
+}
+
+// load() с сообщением об ошибке: при сбое возвращаем на экран период, данные которого показаны.
+async function reload() {
+  try {
+    await load();
+  } catch (ex) {
+    if (state.data) {
+      state.from = state.data.period.from;
+      state.to = state.data.period.to;
+      $("#dateFrom").value = state.from;
+      $("#dateTo").value = state.to;
+    }
+    showBanner(`<p>Не удалось обновить данные: ${esc(ex.message)}</p>`, true);
+  }
 }
 
 // ---------- KPI ----------
@@ -148,12 +193,11 @@ function delta(key, value) {
 }
 
 function renderKpis(k) {
-  const expShare = k.revenue ? pct(Math.round((k.expenses * 1000) / k.revenue) / 10) : "—";
   const tiles = [
     { key: "profit", hero: true, label: "Прибыль", value: rub(k.profit), note: `маржа ${pct(k.margin)}` },
     { key: "revenue", label: "Выручка", value: rub(k.revenue), note: `${k.sales_count} ${plural(k.sales_count, "продажа", "продажи", "продаж")}, ${k.qty} шт.` },
     { key: "cost", label: "Себестоимость (FIFO)", value: rub(k.cost), note: `валовая прибыль ${rub(k.gross_profit)}` },
-    { key: "expenses", label: "Расходы площадок", value: rub(k.expenses), note: `${expShare} выручки` },
+    { key: "expenses", label: "Расходы площадок", value: rub(k.expenses), note: `${pct(k.expense_share)} выручки` },
     { key: "margin", label: "Маржинальность", value: pct(k.margin), note: "прибыль / выручка" },
     { key: "stock", label: "В товарных остатках", value: rub(k.stock_value), note: `${k.stock_qty} шт. на ${dShort(state.data.period.to)}` },
   ];
@@ -303,12 +347,11 @@ $("#stock").addEventListener("click", (e) => {
 
 // ---------- Таблицы продаж и поступлений ----------
 
-function salesTable(lines, highlight) {
+// Итоги и проценты приходят с сервера: интерфейс ничего не пересчитывает сам,
+// поэтому итог таблицы всегда совпадает с плиткой KPI.
+function salesTable({ lines, totals: t }, highlight) {
   if (!lines.length) return `<div class="empty">Нет продаж за период</div>`;
-  const sum = (f) => lines.reduce((a, l) => a + l[f], 0);
   const hl = (f) => (highlight === f ? ' style="background:#f3f8fa;font-weight:600"' : "");
-  const revenue = sum("revenue");
-  const profit = sum("profit");
   return `<table>
     <thead><tr><th>Дата</th><th>Площадка</th><th>Товар</th><th class="r">Кол-во</th><th class="r">Выручка</th>
       <th class="r">Себестоимость</th><th class="r">Расходы МП</th><th class="r">Прибыль</th><th class="r">Маржа</th></tr></thead>
@@ -322,14 +365,14 @@ function salesTable(lines, highlight) {
       </tr>`
       )
       .join("")}</tbody>
-    <tfoot><tr><td colspan="3">Итого</td><td class="r num">${sum("qty")}</td><td class="r num">${rub(revenue)}</td>
-      <td class="r num">${rub(sum("cost"))}</td><td class="r num">${rub(sum("expenses"))}</td><td class="r num">${rub(profit)}</td>
-      <td class="r">${badge(revenue ? Math.round((profit * 1000) / revenue) / 10 : null)}</td></tr></tfoot>
+    <tfoot><tr><td colspan="3">Итого</td><td class="r num">${t.qty}</td><td class="r num">${rub(t.revenue)}</td>
+      <td class="r num">${rub(t.cost)}</td><td class="r num">${rub(t.expenses)}</td><td class="r num">${rub(t.profit)}</td>
+      <td class="r">${badge(t.margin)}</td></tr></tfoot>
   </table>`;
 }
 
-function renderSalesTable(lines) {
-  $("#tabSales").innerHTML = salesTable(lines);
+function renderSalesTable(report) {
+  $("#tabSales").innerHTML = salesTable(report);
 }
 
 function renderPurchasesTable(lots) {
@@ -350,7 +393,7 @@ function renderPurchasesTable(lots) {
       )
       .join("")}</tbody>
   </table>
-  <p class="muted small">Партии, поступившие до конца периода. «Списано»: продано по FIFO до конца периода.</p>`;
+  <p class="muted small">Все партии, из которых складывается остаток на конец периода, включая поступившие раньше его начала. «Списано»: продано по FIFO до конца периода.</p>`;
 }
 
 $("#tabSales").addEventListener("click", (e) => {
@@ -373,26 +416,32 @@ document.querySelector(".tabs").addEventListener("click", (e) => {
 
 // ---------- Детализация (боковая панель) ----------
 
-const drawer = { stack: [] };
+const drawer = { stack: [], seq: 0 };
 
 async function openDrawer(view, push = false) {
   if (!push) drawer.stack = [];
   drawer.stack.push(view);
+  const seq = ++drawer.seq; // ответ на устаревший клик или после закрытия панели не рисуем
   $("#drawer").classList.add("open");
   $("#drawer").setAttribute("aria-hidden", "false");
+  $("#drawerTitle").textContent = "";
   $("#drawerBody").innerHTML = `<p class="muted">Загрузка…</p>`;
+  $("#drawerClose").focus();
+  let content;
   try {
     const { title, html } = await view();
-    $("#drawerTitle").textContent = title;
     const back = drawer.stack.length > 1 ? `<p><a href="#" id="drawerBack">← назад</a></p>` : "";
-    $("#drawerBody").innerHTML = back + html;
+    content = { title, html: back + html };
   } catch (err) {
-    $("#drawerBody").innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
+    content = { title: "Ошибка", html: `<p class="form-error">${esc(err.message)}</p>` };
   }
-  $("#drawerClose").focus();
+  if (seq !== drawer.seq) return;
+  $("#drawerTitle").textContent = content.title;
+  $("#drawerBody").innerHTML = content.html;
 }
 
 function closeDrawer() {
+  drawer.seq++;
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
   drawer.stack = [];
@@ -424,7 +473,7 @@ const METRIC_TEXT = {
 async function salesView(filter, metric) {
   const params = new URLSearchParams({ date_from: state.from, date_to: state.to });
   for (const [k, v] of Object.entries(filter)) params.set(k, v);
-  const lines = await api("/api/sales?" + params);
+  const report = await api("/api/sales?" + params);
   const [title, text] = METRIC_TEXT[metric] || METRIC_TEXT.profit;
   const names = [];
   if (filter.product_id) names.push(state.refs.products.find((p) => p.id === filter.product_id)?.name);
@@ -432,7 +481,7 @@ async function salesView(filter, metric) {
   const scope = `${names.length ? names.map(esc).join(" · ") + ", " : ""}с ${dFull(state.from)} по ${dFull(state.to)}`;
   return {
     title,
-    html: `<div class="formula">${text}</div><p class="muted small">${scope}</p><div class="table-wrap">${salesTable(lines, metric)}</div>`,
+    html: `<div class="formula">${text}</div><p class="muted small">${scope}</p><div class="table-wrap">${salesTable(report, metric)}</div>`,
   };
 }
 
@@ -505,10 +554,12 @@ const saleDialog = $("#saleDialog");
 setupDialog(purchaseDialog);
 setupDialog(saleDialog);
 
-$("#addPurchase").addEventListener("click", () => openForm(purchaseDialog, { received_at: state.data.bounds.max }));
-$("#addSale").addEventListener("click", () => openForm(saleDialog, { sold_at: state.data.bounds.max }));
-$("#tryExample").addEventListener("click", () =>
-  openForm(purchaseDialog, { product_id: 1, received_at: "2026-12-02", qty: 1, unit_price: 700 })
+const lastSaleDate = () => state.data.bounds.sales_max || state.data.bounds.max;
+$("#addPurchase").addEventListener("click", () => state.data && openForm(purchaseDialog, { received_at: lastSaleDate() }));
+$("#addSale").addEventListener("click", () => state.data && openForm(saleDialog, { sold_at: lastSaleDate() }));
+$("#tryExample").addEventListener(
+  "click",
+  () => state.data && openForm(purchaseDialog, { product_id: 1, received_at: "2026-12-02", qty: 1, unit_price: 700 })
 );
 
 $("#purchaseForm").addEventListener("input", (e) => {
@@ -518,19 +569,24 @@ $("#purchaseForm").addEventListener("input", (e) => {
 });
 
 let stockHintTimer;
+let stockHintSeq = 0;
 $("#saleForm").addEventListener("input", (e) => {
   const f = e.currentTarget.elements;
   const revenue = Math.round(+f.unit_price.value * 100) * (+f.qty.value || 0);
   const hint = $("[data-hint]", saleDialog);
   const base = revenue > 0 ? `Выручка: ${rub(revenue)}.` : "";
+  const seq = ++stockHintSeq; // поздний ответ на старые дату или товар не перезапишет подсказку
   hint.textContent = base;
   clearTimeout(stockHintTimer);
-  if (!f.sold_at.value) return;
+  const day = f.sold_at.value;
+  const productId = +f.product_id.value;
+  if (!day) return;
   stockHintTimer = setTimeout(async () => {
     try {
-      const s = await api(`/api/stock?date_to=${f.sold_at.value}`);
-      const p = s.by_product.find((x) => x.product_id === +f.product_id.value);
-      hint.textContent = `${base} На складе на конец ${dFull(f.sold_at.value)}: ${p ? p.qty : 0} шт.`.trim();
+      const s = await api(`/api/stock?date_to=${day}`);
+      if (seq !== stockHintSeq) return;
+      const p = s.by_product.find((x) => x.product_id === productId);
+      hint.textContent = `${base} На складе на конец ${dFull(day)}: ${p ? p.qty : 0} шт.`.trim();
     } catch {
       /* подсказка необязательна */
     }
@@ -544,16 +600,24 @@ async function submitForm(e, dialog, url, toBody, onDone) {
   const err = dialog.querySelector("[data-error]");
   err.hidden = true;
   btn.disabled = true;
+  let result;
   try {
-    const result = await api(url, { method: "POST", body: JSON.stringify(toBody(form.elements)) });
-    dialog.close();
-    state.prevKpi = { ...state.data.kpi };
-    await onDone(result, form.elements);
+    result = await api(url, { method: "POST", body: JSON.stringify(toBody(form.elements)) });
   } catch (ex) {
+    // Запись не прошла: ошибка остаётся в форме, введённые данные не теряются.
     err.textContent = ex.message;
     err.hidden = false;
-  } finally {
     btn.disabled = false;
+    return;
+  }
+  btn.disabled = false;
+  dialog.close();
+  state.prevKpi = { ...state.data.kpi };
+  try {
+    await onDone(result, form.elements);
+  } catch (ex) {
+    // Запись сохранена, но экран не обновился: говорим об этом явно, а не молча показываем старые цифры.
+    showBanner(`<p>Запись сохранена, но обновить экран не удалось: ${esc(ex.message)}. Обновите страницу.</p>`, true);
   }
 }
 
@@ -640,10 +704,10 @@ $("#saleForm").addEventListener("submit", (e) =>
 $("#resetDemo").addEventListener("click", async () => {
   if (!confirm("Вернуть тестовые данные из задания? Добавленные записи удалятся.")) return;
   try {
-    await api("/api/reset", { method: "POST" });
+    await api("/api/reset", { method: "POST", body: "{}" });
     state.prevKpi = null;
-    state.from = null;
-    state.preset = "month";
+    state.refs = await api("/api/references");
+    setPreset("month", state.refs.bounds);
     $("#banner").hidden = true;
     await load();
   } catch (ex) {
@@ -659,7 +723,9 @@ $("#resetDemo").addEventListener("click", async () => {
     fillSelect(purchaseDialog.querySelector("[name=product_id]"), state.refs.products);
     fillSelect(saleDialog.querySelector("[name=product_id]"), state.refs.products);
     fillSelect(saleDialog.querySelector("[name=marketplace_id]"), state.refs.marketplaces);
-    await load();
+    if (state.refs.bounds.max) setPreset("month", state.refs.bounds);
+    else state.preset = "all";
+    await load(); // один запрос дашборда: границы данных уже пришли со справочниками
   } catch (ex) {
     showBanner(`<p>Не удалось загрузить данные: ${esc(ex.message)}</p>`, true);
   }

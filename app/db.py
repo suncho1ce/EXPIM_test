@@ -26,23 +26,35 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or db_path()
     if path != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=5)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 5000")  # первым: дальше любая команда может ждать блокировку
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Транзакция записи: блокировка на запись берётся сразу, а не при первом INSERT."""
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
-    conn.execute("COMMIT")
+
+
+@contextmanager
+def snapshot(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Транзакция чтения: все SELECT одного отчёта видят один и тот же снимок базы (WAL)."""
+    conn.execute("BEGIN")
+    try:
+        yield conn
+    finally:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
 
 
 # Тестовые данные из задания. Год в задании не указан, берём 2026.
@@ -127,6 +139,7 @@ def recalc_product(conn: sqlite3.Connection, product_id: int) -> None:
 
 def ensure_ready(conn: sqlite3.Connection) -> None:
     """Создаёт схему и при пустой базе загружает тестовые данные."""
+    conn.execute("PRAGMA journal_mode = WAL")  # режим хранится в файле базы, достаточно один раз
     init_schema(conn)
     if conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
         seed(conn)

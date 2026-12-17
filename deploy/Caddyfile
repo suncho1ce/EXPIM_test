@@ -1,11 +1,27 @@
 {$EXPIM_DOMAIN} {
 	encode gzip
+
+	# Формы шлют сотни байт: большое тело отсекаем до приложения.
+	request_body {
+		max_size 16KB
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
+
+	# Интерфейс: только свои скрипты и стили. /docs (Swagger) грузит скрипты с CDN, ему политика своя.
+	@app not path /docs /openapi.json
+	header @app Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+	# Статика версионируется через ?v=, её можно кэшировать надолго.
+	@static path /static/*
+	header @static Cache-Control "public, max-age=86400"
+
 	reverse_proxy app:8000
 }

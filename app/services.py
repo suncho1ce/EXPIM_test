@@ -67,7 +67,7 @@ def _product_name(conn: sqlite3.Connection, product_id: int) -> str:
 def _check_limit(conn: sqlite3.Connection, table: str) -> None:
     count = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE source = 'manual'").fetchone()[0]
     if count >= MAX_MANUAL_ROWS:
-        raise DomainError("В демо добавлено слишком много записей. Верните тестовые данные кнопкой «Сбросить».")
+        raise DomainError("В демо добавлено слишком много записей. Верните тестовые данные кнопкой «Сбросить демо».")
 
 
 def _recalc(conn: sqlite3.Connection, product_id: int, product: str, new_sale_id: int | None = None) -> None:
@@ -95,8 +95,8 @@ def _ru_date(iso: str) -> str:
     return f"{d}.{m}.{y}"
 
 
-def add_purchase(conn: sqlite3.Connection, product_id: int, received_at: str, qty: int, unit_price: int) -> dict:
-    """unit_price в копейках. Возвращает id партии и список продаж, у которых изменилась себестоимость."""
+def add_purchase(conn: sqlite3.Connection, product_id: int, received_at: str, qty: int, amount: int) -> dict:
+    """amount: сумма партии в копейках. Возвращает id партии и продажи, у которых изменилась себестоимость."""
     with db.write_lock, db.transaction(conn):
         product = _product_name(conn, product_id)
         _check_limit(conn, "purchases")
@@ -104,7 +104,7 @@ def add_purchase(conn: sqlite3.Connection, product_id: int, received_at: str, qt
         stock_before = _stock_value(conn, product_id)
         purchase_id = conn.execute(
             "INSERT INTO purchases (product_id, received_at, qty, amount) VALUES (?, ?, ?, ?)",
-            (product_id, received_at, qty, qty * unit_price),
+            (product_id, received_at, qty, amount),
         ).lastrowid
         _recalc(conn, product_id, product)
         return {
