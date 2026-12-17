@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EXPIM · Управленческая аналитика</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23155e75'/><path d='M8 22l5-6 4 3 7-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <div class="brand-name">EXPIM</div>
+        <div class="brand-sub">Управленческая аналитика · Ozon и Wildberries</div>
+      </div>
+    </div>
+    <div class="period" role="group" aria-label="Период">
+      <div class="presets" id="presets"></div>
+      <label class="date-field">с <input type="date" id="dateFrom"></label>
+      <label class="date-field">по <input type="date" id="dateTo"></label>
+    </div>
+  </header>
+
+  <main class="page">
+    <div id="banner" class="banner" hidden></div>
+
+    <section class="tip" id="tip">
+      <div>
+        <strong>Проверить на изменённых данных.</strong>
+        Добавьте поступление Товара А датой 02.12 по 700 ₽: оно раньше продажи 05.12, поэтому FIFO пересчитает её себестоимость, а система покажет, что изменилось.
+      </div>
+      <div class="tip-actions">
+        <button class="btn btn-primary" id="tryExample">Заполнить пример</button>
+        <button class="btn btn-ghost" id="resetDemo" title="Удалить добавленные записи и вернуть данные из задания">Сбросить демо</button>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpis" aria-label="Ключевые показатели"></section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>Какие товары приносят прибыль</h2>
+          <span class="muted small">прибыль и маржа за период</span>
+        </div>
+        <div id="byProduct"></div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>Прибыль по площадкам</h2>
+          <span class="muted small">прибыль и маржа за период</span>
+        </div>
+        <div id="byMarketplace"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Товар × площадка</h2>
+        <span class="muted small">прибыль и маржа; нажмите на ячейку, чтобы увидеть продажи</span>
+      </div>
+      <div class="table-wrap" id="matrix"></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>Где самые высокие расходы</h2>
+          <span class="muted small">расходы площадок и их доля в выручке</span>
+        </div>
+        <div id="expenses"></div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>Деньги в товарных остатках</h2>
+          <span class="muted small" id="stockDate"></span>
+        </div>
+        <div id="stock"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head tabs-head">
+        <div class="tabs" role="tablist">
+          <button class="tab active" role="tab" data-tab="sales">Продажи</button>
+          <button class="tab" role="tab" data-tab="purchases">Поступления</button>
+        </div>
+        <div class="tab-actions">
+          <button class="btn" id="addPurchase">+ Поступление</button>
+          <button class="btn btn-primary" id="addSale">+ Продажа</button>
+        </div>
+      </div>
+      <div class="table-wrap" id="tabSales"></div>
+      <div class="table-wrap" id="tabPurchases" hidden></div>
+    </section>
+
+    <footer class="foot muted small">
+      Себестоимость по FIFO: продажа списывает самые ранние партии, поступившие не позже даты продажи.
+      Прибыль = выручка − себестоимость − комиссия − логистика − реклама. Маржа = прибыль / выручка.
+      Период фильтрует продажи по дате; остатки показаны на конец периода.
+      <a href="/docs" target="_blank" rel="noopener">API</a>
+    </footer>
+  </main>
+
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="drawer-head">
+        <h2 id="drawerTitle"></h2>
+        <button class="icon-btn" id="drawerClose" aria-label="Закрыть">×</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </div>
+  </aside>
+
+  <dialog id="purchaseDialog" class="modal">
+    <form method="dialog" id="purchaseForm">
+      <h2>Новое поступление</h2>
+      <label>Товар <select name="product_id" required></select></label>
+      <label>Дата поступления <input type="date" name="received_at" required></label>
+      <div class="row">
+        <label>Количество, шт. <input type="number" name="qty" min="1" max="10000" step="1" required></label>
+        <label>Цена закупки за шт., ₽ <input type="number" name="unit_price" min="0.01" step="0.01" required></label>
+      </div>
+      <p class="hint" data-hint></p>
+      <p class="form-error" data-error hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Отмена</button>
+        <button type="submit" class="btn btn-primary">Добавить и пересчитать</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="saleDialog" class="modal">
+    <form method="dialog" id="saleForm">
+      <h2>Новая продажа</h2>
+      <div class="row">
+        <label>Дата продажи <input type="date" name="sold_at" required></label>
+        <label>Площадка <select name="marketplace_id" required></select></label>
+      </div>
+      <label>Товар <select name="product_id" required></select></label>
+      <div class="row">
+        <label>Количество, шт. <input type="number" name="qty" min="1" max="10000" step="1" required></label>
+        <label>Цена продажи за шт., ₽ <input type="number" name="unit_price" min="0.01" step="0.01" required></label>
+      </div>
+      <fieldset>
+        <legend>Расходы площадки по этой продаже, ₽</legend>
+        <div class="row row-3">
+          <label>Комиссия <input type="number" name="commission" min="0" step="0.01" value="0"></label>
+          <label>Логистика <input type="number" name="logistics" min="0" step="0.01" value="0"></label>
+          <label>Реклама <input type="number" name="advertising" min="0" step="0.01" value="0"></label>
+        </div>
+      </fieldset>
+      <p class="hint" data-hint></p>
+      <p class="form-error" data-error hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Отмена</button>
+        <button type="submit" class="btn btn-primary">Добавить и пересчитать</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

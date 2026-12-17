@@ -25,3 +25,6 @@ htmlcov/
 .vscode/
 .idea/
 *.log
+
+# Локальные настройки инструментов
+.claude/
