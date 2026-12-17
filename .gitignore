@@ -1,0 +1,27 @@
+# Рабочие материалы кандидата: не для публичного репозитория
+PROJECT_CONTEXT.md
+описание вакансии.txt
+Тестовое задание EXPIM • Fullstack и AI.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Данные и секреты
+*.db
+*.sqlite
+*.sqlite-*
+.env
+!.env.example
+
+# Прочее
+.vscode/
+.idea/
+*.log
