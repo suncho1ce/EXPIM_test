@@ -1,0 +1,32 @@
+# Прод: приложение без открытых портов, наружу смотрит только Caddy (HTTPS с автосертификатом).
+# Запуск на сервере: EXPIM_DOMAIN=... docker compose -f deploy/docker-compose.prod.yml up -d --build
+services:
+  app:
+    build: ..
+    volumes:
+      - expim-data:/data
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    restart: unless-stopped
+    mem_limit: 256m
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      EXPIM_DOMAIN: ${EXPIM_DOMAIN:?укажите домен}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+    mem_limit: 128m
+
+volumes:
+  expim-data:
+  caddy-data:
+  caddy-config:

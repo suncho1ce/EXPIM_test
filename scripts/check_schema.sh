@@ -14,5 +14,9 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     sleep 2
     psql -U postgres -q -v ON_ERROR_STOP=1 -f /sql/schema_postgres.sql
     echo "schema: OK"
-    psql -U postgres -q -v ON_ERROR_STOP=1 -f /sql/smoke_postgres.sql 2>&1 | sed "s/^psql:[^:]*:[0-9]*: //"
+    # Код выхода psql сохраняем отдельно: иначе падение проверок потерялось бы в конвейере с sed.
+    rc=0
+    psql -U postgres -q -v ON_ERROR_STOP=1 -f /sql/smoke_postgres.sql >/tmp/smoke.log 2>&1 || rc=$?
+    sed "s/^psql:[^:]*:[0-9]*: //" /tmp/smoke.log
+    exit $rc
   '

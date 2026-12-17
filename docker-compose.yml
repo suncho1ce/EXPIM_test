@@ -1,0 +1,12 @@
+# Локальный запуск: docker compose up --build → http://localhost:8000
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - expim-data:/data
+    restart: unless-stopped
+
+volumes:
+  expim-data:
