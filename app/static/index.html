@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EXPIM · Управленческая аналитика</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23155e75'/><path d='M8 22l5-6 4 3 7-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -40,14 +40,14 @@
     <section class="kpis" id="kpis" aria-label="Ключевые показатели"></section>
 
     <div class="grid-2">
-      <section class="card">
+      <section class="card" id="products">
         <div class="card-head">
           <h2>Какие товары приносят прибыль</h2>
           <span class="muted small">прибыль и маржа за период</span>
         </div>
         <div id="byProduct"></div>
       </section>
-      <section class="card">
+      <section class="card" id="marketplaces">
         <div class="card-head">
           <h2>Прибыль по площадкам</h2>
           <span class="muted small">прибыль и маржа за период</span>
@@ -56,7 +56,7 @@
       </section>
     </div>
 
-    <section class="card">
+    <section class="card" id="matrix-card">
       <div class="card-head">
         <h2>Товар × площадка</h2>
         <span class="muted small">прибыль и маржа; нажмите на ячейку, чтобы увидеть продажи</span>
@@ -65,14 +65,14 @@
     </section>
 
     <div class="grid-2">
-      <section class="card">
+      <section class="card" id="expenses-card">
         <div class="card-head">
           <h2>Где самые высокие расходы</h2>
           <span class="muted small">расходы площадок и их доля в выручке</span>
         </div>
         <div id="expenses"></div>
       </section>
-      <section class="card">
+      <section class="card" id="stock-card">
         <div class="card-head">
           <h2>Деньги в товарных остатках</h2>
           <span class="muted small" id="stockDate"></span>
@@ -81,13 +81,14 @@
       </section>
     </div>
 
-    <section class="card">
+    <section class="card" id="operations">
       <div class="card-head tabs-head">
         <div class="tabs" role="tablist">
           <button class="tab active" role="tab" data-tab="sales">Продажи</button>
           <button class="tab" role="tab" data-tab="purchases">Поступления</button>
         </div>
         <div class="tab-actions">
+          <button class="btn btn-ghost" id="exportCsv" title="Выгрузка открытой вкладки за выбранный период, открывается в Excel">Скачать CSV</button>
           <button class="btn" id="addPurchase">+ Поступление</button>
           <button class="btn btn-primary" id="addSale">+ Продажа</button>
         </div>
@@ -161,6 +162,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

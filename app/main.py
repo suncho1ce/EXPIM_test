@@ -15,10 +15,10 @@ from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -234,6 +234,26 @@ def get_stock(conn: ReadConn, date_to: date | None = None):
     """Остатки на конец дня. До первого поступления остатки просто нулевые, это не ошибка."""
     end = date_to.isoformat() if date_to else (reports.data_bounds(conn)["max"] or MAX_DATE.isoformat())
     return reports.stock(conn, end)
+
+
+@app.get("/api/export/{kind}.csv")
+def export_csv(
+    conn: ReadConn, kind: Literal["sales", "lots"], date_from: date | None = None, date_to: date | None = None
+):
+    """Выгрузка для Excel: продажи с расчётом прибыли за период или партии с остатком на конец периода."""
+    start, end = _period(conn, date_from, date_to)
+    body = reports.sales_csv(conn, start, end) if kind == "sales" else reports.lots_csv(conn, end)
+    filename = f"expim_{kind}_{start}_{end}.csv"
+    return Response(
+        body.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
 
 
 @app.post("/api/purchases", status_code=201)

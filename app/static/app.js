@@ -25,6 +25,12 @@ function plural(n, one, few, many) {
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
   return many;
 }
+// Метка площадки в фирменном цвете (цвет по коду площадки из справочника).
+function mpCode(id) {
+  return state.refs.marketplaces.find((m) => m.id === id)?.code || "";
+}
+const mpTag = (id, name) => `<span class="mp mp-${esc(mpCode(id))}">${esc(name)}</span>`;
+
 const OP_NAMES = { commission: "Комиссия", logistics: "Логистика", advertising: "Реклама" };
 
 function marginClass(m) {
@@ -232,8 +238,8 @@ function renderBars(root, rows, key) {
   root.innerHTML = `<div class="bars">${rows
     .map(
       (r) => `<div class="bar-row" data-key="${key}" data-id="${r.id}">
-        <span class="bar-name" title="${esc(r.name)}">${esc(r.name)}</span>
-        <span class="bar-track"><span class="bar-fill ${r.profit < 0 ? "neg" : ""}" style="width:${(Math.abs(r.profit) / max) * 100}%"></span></span>
+        <span class="bar-name" title="${esc(r.name)}">${key === "marketplace_id" ? mpTag(r.id, r.name) : esc(r.name)}</span>
+        <span class="bar-track"><span class="bar-fill ${r.profit < 0 ? "neg" : key === "marketplace_id" ? "mp-" + esc(mpCode(r.id)) : ""}" style="width:${(Math.abs(r.profit) / max) * 100}%"></span></span>
         <span class="bar-val"><b>${rub(r.profit)}</b> ${badge(r.margin)}</span>
         <span class="bar-sub">выручка ${rub(r.revenue)} · себестоимость ${rub(r.cost)} · расходы ${rub(r.expenses)} · ${r.qty} шт.</span>
       </div>`
@@ -262,7 +268,7 @@ function renderMatrix(d) {
   const byM = Object.fromEntries(d.by_marketplace.map((r) => [r.id, r]));
   const k = d.kpi;
   $("#matrix").innerHTML = `<table class="matrix">
-    <thead><tr><th>Товар</th>${mps.map((m) => `<th>${esc(m.name)}</th>`).join("")}<th>Итого</th></tr></thead>
+    <thead><tr><th>Товар</th>${mps.map((m) => `<th>${mpTag(m.id, m.name)}</th>`).join("")}<th>Итого</th></tr></thead>
     <tbody>${products
       .map(
         (p) => `<tr><td><b>${esc(p.name)}</b><div class="cell-sub">${esc(p.sku)}</div></td>
@@ -302,7 +308,7 @@ function renderExpenses(d) {
       .sort((a, b) => b.expenses - a.expenses)
       .map(
         (r) => `<div class="exp-row" data-id="${r.id}">
-        <div class="exp-top"><b>${esc(r.name)}</b><span class="num"><b>${rub(r.expenses)}</b> <span class="muted small">${pct(r.expense_share)} выручки</span></span></div>
+        <div class="exp-top">${mpTag(r.id, r.name)}<span class="num"><b>${rub(r.expenses)}</b> <span class="muted small">${pct(r.expense_share)} выручки</span></span></div>
         <div class="stack">${seg(r.commission, "commission")}${seg(r.logistics, "logistics")}${seg(r.advertising, "advertising")}</div>
         <div class="muted small">комиссия ${rub(r.commission)} · логистика ${rub(r.logistics)} · реклама ${rub(r.advertising)}</div>
       </div>`
@@ -358,7 +364,7 @@ function salesTable({ lines, totals: t }, highlight) {
     <tbody>${lines
       .map(
         (l) => `<tr class="clickable ${state.flashSales.has(l.sale_id) ? "flash" : ""}" data-sale="${l.sale_id}">
-        <td class="num">${dFull(l.sold_at)}</td><td>${esc(l.marketplace)}</td>
+        <td class="num">${dFull(l.sold_at)}</td><td>${mpTag(l.marketplace_id, l.marketplace)}</td>
         <td>${esc(l.product)}${l.source === "manual" ? '<span class="tag">добавлено</span>' : ""}</td>
         <td class="r num">${l.qty}</td><td class="r num"${hl("revenue")}>${rub(l.revenue)}</td><td class="r num"${hl("cost")}>${rub(l.cost)}</td>
         <td class="r num"${hl("expenses")}>${rub(l.expenses)}</td><td class="r num"${hl("profit")}><b>${rub(l.profit)}</b></td><td class="r">${badge(l.margin)}</td>
@@ -386,7 +392,8 @@ function renderPurchasesTable(lots) {
     <tbody>${lots
       .map(
         (l) => `<tr class="clickable ${state.flashPurchase === l.purchase_id ? "flash" : ""}" data-product="${l.product_id}">
-        <td class="num">${dFull(l.received_at)}</td><td>${esc(l.product)}${l.source === "manual" ? '<span class="tag">добавлено</span>' : ""}</td>
+        <td class="num">${dFull(l.received_at)}${l.received_at < state.from ? '<span class="tag before" title="Партия пришла раньше начала периода, но ещё формирует остаток">до периода</span>' : ""}</td>
+        <td>${esc(l.product)}${l.source === "manual" ? '<span class="tag">добавлено</span>' : ""}</td>
         <td class="r num">${l.qty}</td><td class="r num">${rub(l.amount / l.qty)}</td><td class="r num">${rub(l.amount)}</td>
         <td class="r num">${l.sold_qty}</td><td class="r num">${l.remaining_qty}</td><td class="r num"><b>${rub(l.remaining_value)}</b></td>
       </tr>`
@@ -408,11 +415,26 @@ $("#tabPurchases").addEventListener("click", (e) => {
 document.querySelector(".tabs").addEventListener("click", (e) => {
   const tab = e.target.closest("[data-tab]");
   if (!tab) return;
-  state.tab = tab.dataset.tab;
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
-  $("#tabSales").hidden = state.tab !== "sales";
-  $("#tabPurchases").hidden = state.tab !== "purchases";
+  showTab(tab.dataset.tab);
 });
+
+$("#exportCsv").addEventListener("click", () => {
+  if (!state.data) return;
+  const kind = state.tab === "purchases" ? "lots" : "sales";
+  const a = document.createElement("a");
+  a.href = `/api/export/${kind}.csv?date_from=${state.from}&date_to=${state.to}`;
+  a.download = "";
+  document.body.append(a);
+  a.click();
+  a.remove();
+});
+
+function showTab(name) {
+  state.tab = name;
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  $("#tabSales").hidden = name !== "sales";
+  $("#tabPurchases").hidden = name !== "purchases";
+}
 
 // ---------- Детализация (боковая панель) ----------
 
@@ -442,6 +464,8 @@ async function openDrawer(view, push = false) {
 
 function closeDrawer() {
   drawer.seq++;
+  // Ссылка на детализацию отработала: убираем её из адреса, чтобы обновление страницы не открывало панель снова.
+  if (/^#(detail-|sale-)/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
   drawer.stack = [];
@@ -715,6 +739,35 @@ $("#resetDemo").addEventListener("click", async () => {
   }
 });
 
+// ---------- Ссылки на блоки (для README и проверяющих) ----------
+//
+// #products, #marketplaces, #matrix, #expenses, #stock, #sales, #purchases: прокрутить к блоку;
+// #detail-profit (revenue, cost, expenses, stock): открыть детализацию показателя;
+// #sale-1: открыть расчёт продажи; #example: открыть пример поступления задним числом.
+
+const SECTIONS = {
+  kpi: "kpis", products: "products", marketplaces: "marketplaces", matrix: "matrix-card",
+  expenses: "expenses-card", stock: "stock-card", sales: "operations", purchases: "operations",
+};
+
+function handleHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (!h || !state.data) return;
+  if (SECTIONS[h]) {
+    if (h === "sales" || h === "purchases") showTab(h);
+    document.getElementById(SECTIONS[h]).scrollIntoView({ block: "start" });
+  } else if (h.startsWith("detail-")) {
+    const metric = h.slice(7);
+    if (metric === "stock") openDrawer(() => stockView(null));
+    else if (METRIC_TEXT[metric]) openDrawer(() => salesView({}, metric));
+  } else if (/^sale-\d+$/.test(h)) {
+    openDrawer(() => saleView(+h.slice(5)));
+  } else if (h === "example") {
+    $("#tryExample").click();
+  }
+}
+window.addEventListener("hashchange", handleHash);
+
 // ---------- Старт ----------
 
 (async function init() {
@@ -726,6 +779,7 @@ $("#resetDemo").addEventListener("click", async () => {
     if (state.refs.bounds.max) setPreset("month", state.refs.bounds);
     else state.preset = "all";
     await load(); // один запрос дашборда: границы данных уже пришли со справочниками
+    handleHash();
   } catch (ex) {
     showBanner(`<p>Не удалось загрузить данные: ${esc(ex.message)}</p>`, true);
   }

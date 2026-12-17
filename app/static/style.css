@@ -16,6 +16,8 @@
   --c-commission: #155e75;
   --c-logistics: #60a5c4;
   --c-advertising: #e0a458;
+  --c-ozon: #005bff;  /* фирменные цвета площадок: каналы различаются с первого взгляда */
+  --c-wb: #cb11ab;
   --radius: 12px;
   --shadow: 0 1px 2px rgba(16, 24, 40, .05);
 }
@@ -237,3 +239,14 @@ legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 @media (max-width: 800px) {
   .drawer-panel { width: 100%; }
 }
+
+/* Метки площадок */
+.mp { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.mp::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--mp, var(--muted)); flex: none; }
+.mp-ozon { --mp: var(--c-ozon); }
+.mp-wb { --mp: var(--c-wb); }
+.bar-fill.mp-ozon { background: var(--c-ozon); }
+.bar-fill.mp-wb { background: var(--c-wb); }
+.tag.before { background: #f1f4f7; }
+.card { scroll-margin-top: 84px; }
+.kpis { scroll-margin-top: 84px; }

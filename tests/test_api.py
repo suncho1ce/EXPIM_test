@@ -86,3 +86,21 @@ def test_database_error_returns_503(client, monkeypatch):
     monkeypatch.setattr(reports, "dashboard", broken)
     r = client.get("/api/dashboard")
     assert r.status_code == 503
+
+
+def test_export_sales_csv_for_excel(client):
+    r = client.get("/api/export/sales.csv", params={"date_from": "2026-12-01", "date_to": "2026-12-31"})
+    assert r.status_code == 200
+    assert "expim_sales_2026-12-01_2026-12-31.csv" in r.headers["content-disposition"]
+    text = r.content.decode("utf-8")
+    assert text.startswith("﻿Дата;Площадка;Товар")
+    lines = text.strip().split("\r\n")
+    assert lines[1] == "05.12.2026;Ozon;Товар А;2;3000,00;1800,00;300,00;100,00;150,00;550,00;650,00;21,7"
+    assert lines[-1].startswith("Итого;;;5;6900,00;4000,00;")
+    assert lines[-1].endswith(";1610,00;23,3")
+
+
+def test_export_lots_csv(client):
+    text = client.get("/api/export/lots.csv", params={"date_to": "2026-12-31"}).content.decode("utf-8")
+    assert text.strip().split("\r\n")[-1] == "Итого;;;;;;4;2800,00"
+    assert client.get("/api/export/other.csv").status_code == 422

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import sqlite3
 from decimal import ROUND_HALF_UP, Decimal
 from functools import cache
@@ -162,3 +164,63 @@ def references(conn: sqlite3.Connection) -> dict:
         "products": [dict(r) for r in conn.execute("SELECT id, sku, name FROM products ORDER BY name")],
         "marketplaces": [dict(r) for r in conn.execute("SELECT id, code, name FROM marketplaces ORDER BY id")],
     }
+
+
+# --- Выгрузка в CSV для Excel ----------------------------------------------------------------
+# Excel в русской локали ждёт разделитель «;», запятую в дробях и BOM для UTF-8.
+
+
+def _rub(kop: int) -> str:
+    sign = "-" if kop < 0 else ""
+    kop = abs(kop)
+    return f"{sign}{kop // 100},{kop % 100:02d}"
+
+
+def _ru_date(iso: str) -> str:
+    return f"{iso[8:10]}.{iso[5:7]}.{iso[0:4]}"
+
+
+def _pct(value: float | None) -> str:
+    return "" if value is None else f"{value:.1f}".replace(".", ",")
+
+
+def _csv(header: list[str], rows: list[list]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return "﻿" + buf.getvalue()
+
+
+def sales_csv(conn: sqlite3.Connection, date_from: str, date_to: str) -> str:
+    report = sales_report(conn, date_from, date_to)
+    money = ("revenue", "cost", "commission", "logistics", "advertising", "expenses", "profit")
+    rows = [
+        [
+            _ru_date(r["sold_at"]),
+            r["marketplace"],
+            r["product"],
+            r["qty"],
+            *(_rub(r[f]) for f in money),
+            _pct(r["margin"]),
+        ]
+        for r in report["lines"]
+    ]
+    t = report["totals"]
+    rows.append(["Итого", "", "", t["qty"], *(_rub(t[f]) for f in money), _pct(t["margin"])])
+    header = ["Дата", "Площадка", "Товар", "Кол-во", "Выручка", "Себестоимость FIFO", "Комиссия", "Логистика",
+              "Реклама", "Расходы площадки", "Прибыль", "Маржа, %"]  # fmt: skip
+    return _csv(header, rows)
+
+
+def lots_csv(conn: sqlite3.Connection, date_to: str) -> str:
+    data = stock(conn, date_to)
+    rows = [
+        [_ru_date(lot["received_at"]), lot["product"], lot["qty"], _rub(round(lot["amount"] / lot["qty"])),
+         _rub(lot["amount"]), lot["sold_qty"], lot["remaining_qty"], _rub(lot["remaining_value"])]
+        for lot in data["lots"]
+    ]  # fmt: skip
+    rows.append(["Итого", "", "", "", "", "", data["total_qty"], _rub(data["total_value"])])
+    header = ["Дата поступления", "Товар", "Кол-во", "Цена за шт.", "Сумма партии",
+              f"Списано на {_ru_date(date_to)}", "Остаток, шт.", "Остаток, ₽"]  # fmt: skip
+    return _csv(header, rows)
